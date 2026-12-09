@@ -22,7 +22,15 @@ The `check` workflow (job `build`) runs on every PR and on pushes to
 
 ## What merging `main` does
 
-Merging into `main` fires Cloud Build trigger `deploy-alert-web` (project `devperpos`, [cloudbuild.yaml](../../../cloudbuild.yaml)): build → `firebase deploy --only hosting:devper-alert`.
+Merging into `main` deploys to two places from the same commit:
+
+- **Vercel** (production): project `alert-web` in team `app-devpers-projects`,
+  GitHub integration with production branch `main`. `alert.devper.app` is a
+  CNAME (Cloudflare DNS, DNS only) to Vercel, so this is the site users get.
+- **Firebase** (copy): Cloud Build trigger `deploy-alert-web` (project
+  `devperpos`, [cloudbuild.yaml](../../../cloudbuild.yaml)): build →
+  `firebase deploy --only hosting:devper-alert`, served at
+  https://devper-alert.web.app. No custom domain points at it.
 
 Version: Bump `"version"` in `package.json` to `X.Y.Z` (`npm version X.Y.Z --no-git-tag-version`).
 
