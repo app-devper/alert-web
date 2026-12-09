@@ -98,7 +98,10 @@ directly.
 4. **PR:** `gh pr create --base main --title "release: vX.Y.Z" --body "<changelog: PR list since last tag>"`.
    CI `build` must be green.
 5. **Land:** `pr` skill (squash into `main`).
-6. **Deploy:** Merging into `main` fires Cloud Build trigger `deploy-alert-web` (project `devperpos`, [cloudbuild.yaml](../../../cloudbuild.yaml)): build → `firebase deploy --only hosting:devper-alert`.
+6. **Deploy:** Merging into `main` deploys twice (see `git-flow`): Vercel
+   project `alert-web` (production, behind `alert.devper.app`) and Cloud Build
+   trigger `deploy-alert-web` (project `devperpos`, [cloudbuild.yaml](../../../cloudbuild.yaml))
+   → Firebase site `devper-alert` (a copy with no custom domain).
 7. **Tag:** Tag by hand — nothing tags automatically.
    ```bash
    git checkout main && git pull --ff-only
@@ -109,12 +112,18 @@ directly.
    after a PR into `main`).
 9. **Check the deploy:**
    ```bash
-   gcloud builds list --project=devperpos --region=global --limit=1 \
-     --filter="substitutions.TRIGGER_NAME=deploy-alert-web" --format="value(status,createTime,substitutions.SHORT_SHA)"
-   # then open https://devper-alert.web.app and check the release
+   SHA=$(git rev-parse origin/main)
+   # Vercel (production)
+   gh api "repos/app-devper/alert-web/commits/$SHA/statuses" \
+     --jq '[.[] | select(.context=="Vercel")][0] | "\(.state) \(.target_url)"'
+   # Firebase copy (Cloud Build)
+   gh api "repos/app-devper/alert-web/commits/$SHA/check-runs" \
+     --jq '.check_runs[] | select(.name|startswith("deploy-alert-web")) | "\(.conclusion) \(.name)"'
+   # the domain is served by Vercel
+   curl -sI https://alert.devper.app | grep -iE '^(server|x-vercel-id)'
    ```
 
-**Exit:** tag `vX.Y.Z` on `main`, the build for that commit SUCCESS, `develop` contains `main`.
+**Exit:** tag `vX.Y.Z` on `main`, the Vercel status and the `deploy-alert-web` check for that commit both `success`, `alert.devper.app` answers `server: Vercel`, `develop` contains `main`.
 
 ## 9. Hotfix — production is broken
 
