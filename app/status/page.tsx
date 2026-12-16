@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ApiError, clearCustomerToken, customerGet, customerPost } from "@/lib/api";
+import { ApiError, clearCustomerToken, customerGet, customerPost, isFinalAnswer } from "@/lib/api";
 import { isLikelyInAppBrowser, subscribeWebPush } from "@/lib/push";
 
 interface MyStatus {
@@ -21,7 +21,7 @@ interface MyStatus {
 
 export default function StatusPage() {
   const [status, setStatus] = useState<MyStatus | null>(null);
-  const [state, setState] = useState<"loading" | "none" | "ready">("loading");
+  const [state, setState] = useState<"loading" | "none" | "ready" | "unreachable">("loading");
   const [message, setMessage] = useState("");
 
   const load = useCallback(() => {
@@ -30,7 +30,12 @@ export default function StatusPage() {
         setStatus(response.data);
         setState("ready");
       })
-      .catch(() => {
+      .catch((err) => {
+        // Only a refusal ends the registration; a lost connection must not.
+        if (!isFinalAnswer(err)) {
+          setState((current) => (current === "ready" ? current : "unreachable"));
+          return;
+        }
         clearCustomerToken();
         setState("none");
       });
@@ -84,6 +89,18 @@ export default function StatusPage() {
 
   if (state === "loading") {
     return <main className="p-6 text-center text-slate-500">กำลังโหลด…</main>;
+  }
+  if (state === "unreachable") {
+    return (
+      <main className="mx-auto max-w-md p-6 text-center">
+        <div className="text-4xl">📶</div>
+        <h1 className="mt-4 text-xl font-bold">ติดต่อระบบไม่ได้</h1>
+        <p className="mt-2 text-slate-600">การลงทะเบียนของท่านยังอยู่ กรุณาลองใหม่อีกครั้ง</p>
+        <button onClick={load} className="mt-6 rounded-xl bg-red-600 px-6 py-3 font-bold text-white">
+          ลองใหม่
+        </button>
+      </main>
+    );
   }
   if (state === "none") {
     return (

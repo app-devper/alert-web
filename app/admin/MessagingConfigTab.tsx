@@ -50,11 +50,13 @@ export default function MessagingConfigTab({
   const [masked, setMasked] = useState<MaskedConfig | null>(null);
   const [form, setForm] = useState<ConfigForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const load = useCallback(() => {
     staffGet<MaskedConfig>("/admin/messaging-config")
       .then((response) => {
         setMasked(response.data);
+        setLoadFailed(false);
         setForm((current) => ({
           ...current,
           smsEnabled: response.data.smsEnabled,
@@ -64,7 +66,10 @@ export default function MessagingConfigTab({
           smsSenderId: response.data.smsSenderId,
         }));
       })
-      .catch((err) => onMessage(err instanceof ApiError ? err.message : "โหลดไม่สำเร็จ"));
+      .catch((err) => {
+        setLoadFailed(true);
+        onMessage(err instanceof ApiError ? err.message : "โหลดไม่สำเร็จ");
+      });
   }, [onMessage]);
 
   useEffect(load, [load]);
@@ -95,6 +100,16 @@ export default function MessagingConfigTab({
       setForm((current) => ({ ...current, [field]: event.target.value })),
     []
   );
+
+  // Saving the empty form would switch SMS and LINE off and clear the gateway.
+  if (!masked && loadFailed) {
+    return (
+      <button onClick={load} className="text-slate-600 underline">
+        โหลดการตั้งค่าไม่สำเร็จ — ลองใหม่
+      </button>
+    );
+  }
+  if (!masked) return <p className="text-slate-500">กำลังโหลด…</p>;
 
   return (
     <div className="space-y-4 text-sm">
@@ -165,7 +180,7 @@ export default function MessagingConfigTab({
             <input
               value={form.smsApiKey}
               onChange={setField("smsApiKey")}
-              placeholder={masked?.smsApiKeyMasked || "ยังไม่ได้ตั้ง"}
+              placeholder={masked.smsApiKeyMasked || "ยังไม่ได้ตั้ง"}
               className="mt-1 w-full rounded-xl border border-slate-300 p-3 font-mono"
             />
           </label>
@@ -177,7 +192,7 @@ export default function MessagingConfigTab({
               type="password"
               value={form.smsApiSecret}
               onChange={setField("smsApiSecret")}
-              placeholder={masked?.hasSmsApiSecret ? "ตั้งค่าแล้ว — กรอกเพื่อเปลี่ยน" : "ยังไม่ได้ตั้ง"}
+              placeholder={masked.hasSmsApiSecret ? "ตั้งค่าแล้ว — กรอกเพื่อเปลี่ยน" : "ยังไม่ได้ตั้ง"}
               className="mt-1 w-full rounded-xl border border-slate-300 p-3 font-mono"
             />
           </label>
@@ -187,7 +202,7 @@ export default function MessagingConfigTab({
               type="password"
               value={form.smsWebhookSecret}
               onChange={setField("smsWebhookSecret")}
-              placeholder={masked?.hasSmsWebhookSecret ? "ตั้งค่าแล้ว — กรอกเพื่อเปลี่ยน" : "ยังไม่ได้ตั้ง"}
+              placeholder={masked.hasSmsWebhookSecret ? "ตั้งค่าแล้ว — กรอกเพื่อเปลี่ยน" : "ยังไม่ได้ตั้ง"}
               className="mt-1 w-full rounded-xl border border-slate-300 p-3 font-mono"
             />
           </label>
@@ -206,7 +221,7 @@ export default function MessagingConfigTab({
             type="password"
             value={form.lineChannelToken}
             onChange={setField("lineChannelToken")}
-            placeholder={masked?.lineTokenMasked || "ยังไม่ได้ตั้ง"}
+            placeholder={masked.lineTokenMasked || "ยังไม่ได้ตั้ง"}
             className="mt-1 w-full rounded-xl border border-slate-300 p-3 font-mono"
           />
         </label>
@@ -216,7 +231,7 @@ export default function MessagingConfigTab({
             type="password"
             value={form.lineChannelSecret}
             onChange={setField("lineChannelSecret")}
-            placeholder={masked?.hasLineChannelSecret ? "ตั้งค่าแล้ว — กรอกเพื่อเปลี่ยน" : "ยังไม่ได้ตั้ง"}
+            placeholder={masked.hasLineChannelSecret ? "ตั้งค่าแล้ว — กรอกเพื่อเปลี่ยน" : "ยังไม่ได้ตั้ง"}
             className="mt-1 w-full rounded-xl border border-slate-300 p-3 font-mono"
           />
         </label>

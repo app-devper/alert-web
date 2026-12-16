@@ -1,4 +1,4 @@
-import { ApiError, jsonHeaders, UM_API_URL } from "@/lib/api";
+import { ApiError, jsonHeaders, UM_API_URL, umBusyMessage } from "@/lib/api";
 
 type JsonCredentialStatics = {
   parseRequestOptionsFromJSON?: (o: unknown) => PublicKeyCredentialRequestOptions;
@@ -46,8 +46,7 @@ function passkeyMessage(code: string | undefined, status: number): string {
   if (code === "UM-400-006") return "คำขอ passkey หมดเวลา ลองใหม่อีกครั้ง";
   if (code === "UM-404-002") return "ระบบยังไม่เปิดใช้ passkey";
   if (status === 401) return "บัญชีนี้ใช้ระบบ Alert ไม่ได้";
-  if (status === 429) return "ลองหลายครั้งเกินไป กรุณารอสักครู่";
-  return "เข้าสู่ระบบด้วย passkey ไม่สำเร็จ";
+  return umBusyMessage(status) ?? "เข้าสู่ระบบด้วย passkey ไม่สำเร็จ";
 }
 
 /**

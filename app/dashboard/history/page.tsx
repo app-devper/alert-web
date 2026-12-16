@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ApiError, staffGet } from "@/lib/api";
 
@@ -39,15 +39,21 @@ export default function HistoryPage() {
   const [total, setTotal] = useState(0);
   const [message, setMessage] = useState("");
 
+  const latestLoad = useRef(0);
+
   const load = useCallback(() => {
+    const request = ++latestLoad.current; // a slow answer for an older page is dropped
     staffGet<EventItem[]>(`/dashboard/events?page=${page}&limit=20`)
       .then((response) => {
+        if (request !== latestLoad.current) return;
+        setMessage("");
         setEvents(response.data ?? []);
         setTotal(response.meta?.total ?? 0);
       })
-      .catch((err) =>
-        setMessage(err instanceof ApiError ? err.message : "โหลดประวัติไม่สำเร็จ (ต้องเป็น MANAGER ขึ้นไป)")
-      );
+      .catch((err) => {
+        if (request !== latestLoad.current) return;
+        setMessage(err instanceof ApiError ? err.message : "โหลดประวัติไม่สำเร็จ");
+      });
   }, [page]);
 
   useEffect(load, [load]);
