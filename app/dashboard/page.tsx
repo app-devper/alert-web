@@ -149,9 +149,10 @@ export default function DashboardPage() {
       {preview && (
         <ConfirmModal
           preview={preview}
-          onClose={() => setPreview(null)}
+          onClose={() => setPreview((current) => (current === preview ? null : current))}
           onSent={(triggerResult) => {
-            setPreview(null);
+            setPreview((current) => (current === preview ? null : current));
+            setError("");
             setResult(triggerResult);
             loadSummary();
           }}
@@ -250,13 +251,14 @@ function ConfirmModal({
         eventType: preview.eventType,
         confirmMethod: preview.confirmMethod,
         pin: usePin ? pin : undefined,
-        overrideCooldown: override,
+        overrideCooldown: override && cooldown > 0,
       });
       onSent(response.data);
     } catch (err) {
       if (isWrongPin(err)) {
         setPin("");
         setPinError(triggerFailureMessage(err));
+        onError(triggerFailureMessage(err)); // on the page too: the dialog may be closed by now
         return;
       }
       onError(triggerFailureMessage(err));
@@ -264,7 +266,7 @@ function ConfirmModal({
     } finally {
       setSending(false);
     }
-  }, [preview, pin, usePin, override, onSent, onError, onClose]);
+  }, [preview, pin, usePin, override, cooldown, onSent, onError, onClose]);
 
   const startHold = useCallback((event: React.PointerEvent) => {
     if (event.button !== 0) return; // a right click is not a hold

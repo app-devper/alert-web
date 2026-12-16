@@ -19,6 +19,7 @@ export default function CheckinsPage() {
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState("");
 
+  const [reloads, setReloads] = useState(0);
   const latestLoad = useRef(0);
 
   const load = useCallback(() => {
@@ -36,19 +37,20 @@ export default function CheckinsPage() {
       });
   }, [search]);
 
-  useEffect(load, [load]);
+  // Counting reloads, not calling load, reloads for the search as typed by then.
+  useEffect(load, [load, reloads]);
 
   const checkout = useCallback(
     async (id: string) => {
       if (!window.confirm("เช็กเอาต์ลูกค้ารายนี้?")) return;
       try {
         await staffPost(`/dashboard/check-ins/${id}/checkout`);
-        load();
+        setReloads((count) => count + 1);
       } catch (err) {
         setMessage(err instanceof ApiError ? err.message : "เช็กเอาต์ไม่สำเร็จ");
       }
     },
-    [load]
+    []
   );
 
   return (

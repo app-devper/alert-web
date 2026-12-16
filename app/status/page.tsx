@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ApiError, clearCustomerToken, customerGet, customerPost, isFinalAnswer } from "@/lib/api";
+import { ApiError, clearCustomerToken, customerGet, customerPost, customerToken, isFinalAnswer } from "@/lib/api";
 import { isLikelyInAppBrowser, subscribeWebPush } from "@/lib/push";
 
 interface MyStatus {
@@ -24,15 +24,19 @@ export default function StatusPage() {
   const [state, setState] = useState<"loading" | "none" | "ready" | "unreachable">("loading");
   const [message, setMessage] = useState("");
 
+  const [stale, setStale] = useState(false);
+
   const load = useCallback(() => {
     customerGet<MyStatus>("/public/me")
       .then((response) => {
         setStatus(response.data);
         setState("ready");
+        setStale(false);
       })
       .catch((err) => {
         // Only a refusal ends the registration; a lost connection must not.
-        if (!isFinalAnswer(err)) {
+        if (!isFinalAnswer(err) && customerToken()) {
+          setStale(true);
           setState((current) => (current === "ready" ? current : "unreachable"));
           return;
         }
@@ -128,6 +132,14 @@ export default function StatusPage() {
       </header>
       {message && (
         <div className="mb-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-700">{message}</div>
+      )}
+      {stale && (
+        <div role="alert" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+          โหลดสถานะล่าสุดไม่ได้ — ข้อมูลด้านล่างอาจไม่เป็นปัจจุบัน{" "}
+          <button onClick={load} className="font-semibold underline">
+            ลองใหม่
+          </button>
+        </div>
       )}
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <dl className="grid grid-cols-2 gap-3 text-sm">

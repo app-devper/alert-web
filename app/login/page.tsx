@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { ApiError, resolveAlertHostFromUmSystem, setStaffToken, umLogin } from "@/lib/api";
+import { ApiError, NOT_DONE_NOTICE, resolveAlertHostFromUmSystem, setStaffToken, umLogin } from "@/lib/api";
 import { passkeysSupported, umPasskeyLogin } from "@/lib/passkey";
 import { usePasskeyAutofill, type AutofillRequest } from "@/lib/use-passkey-autofill";
 
 const noSubscription = () => () => {};
+const lastActionRefused = () =>
+  new URLSearchParams(window.location.search).get("notice") === NOT_DONE_NOTICE;
 
 export default function LoginPage() {
   const router = useRouter();
@@ -18,6 +20,8 @@ export default function LoginPage() {
   // Prerendered without a browser: show the passkey button only once hydrated.
   const passkeyAvailable = useSyncExternalStore(noSubscription, passkeysSupported, () => false);
 
+  const actionRefused = useSyncExternalStore(noSubscription, lastActionRefused, () => false);
+
   // The passkey may answer long after its request started; send the username as typed then.
   const typedUsername = useRef("");
   useEffect(() => {
@@ -27,8 +31,8 @@ export default function LoginPage() {
   const finish = useCallback(
     async (getToken: () => Promise<string>) => {
       const token = await getToken();
-      setStaffToken(token);
       await resolveAlertHostFromUmSystem(token);
+      setStaffToken(token);
       router.push("/dashboard");
     },
     [router]
@@ -81,6 +85,12 @@ export default function LoginPage() {
         <p className="text-sm text-slate-500">Emergency Dashboard</p>
       </div>
       <form onSubmit={submit} className="mt-8 flex flex-col gap-4">
+        {actionRefused && (
+          <div role="alert" className="rounded-lg bg-red-600 p-4 font-bold text-white">
+            เซสชันหมดอายุ — รายการที่กดล่าสุดยังไม่ได้ทำ หากเป็นการแจ้งเหตุ ข้อความยังไม่ได้ส่ง
+            ใช้ระบบประกาศเสียงทันที
+          </div>
+        )}
         {error && (
           <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</div>
         )}

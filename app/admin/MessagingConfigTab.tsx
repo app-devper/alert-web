@@ -103,8 +103,13 @@ export default function MessagingConfigTab({
 
   // Saving the empty form would switch SMS and LINE off and clear the gateway.
   if (!masked && loadFailed) {
+    const retry = () => {
+      onMessage("");
+      setLoadFailed(false);
+      load();
+    };
     return (
-      <button onClick={load} className="text-slate-600 underline">
+      <button onClick={retry} className="text-slate-600 underline">
         โหลดการตั้งค่าไม่สำเร็จ — ลองใหม่
       </button>
     );

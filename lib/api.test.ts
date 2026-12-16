@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   alertHost,
+  clearStaffToken,
   isFinalAnswer,
   resolveAlertHostFromUmSystem,
   setAlertHost,
   setStaffToken,
   staffBlob,
   staffGet,
+  staffPost,
   staffToken,
   umExchange,
   umLogin,
@@ -49,6 +51,23 @@ describe("a staff request", () => {
     expect(assign).toHaveBeenCalledWith("/login");
   });
 
+  it("tells login that a refused action was not done", async () => {
+    setStaffToken("t1");
+    vi.stubGlobal("fetch", answer(401, {}));
+    await expect(staffPost("/emergency/trigger", {})).rejects.toMatchObject({ status: 401 });
+    expect(assign).toHaveBeenCalledWith("/login?notice=not-done");
+  });
+
+  it("still tells login so when a poll ended the session first", async () => {
+    setStaffToken("t1");
+    vi.stubGlobal("fetch", async () => {
+      clearStaffToken();
+      return new Response("{}", { status: 401 });
+    });
+    await expect(staffPost("/emergency/trigger", {})).rejects.toMatchObject({ status: 401 });
+    expect(assign).toHaveBeenCalledWith("/login?notice=not-done");
+  });
+
   it("keeps the session when the identity service cannot answer", async () => {
     setStaffToken("t1");
     vi.stubGlobal("fetch", answer(503, { error: { code: "AU-503-001", message: "unavailable" } }));
@@ -80,11 +99,18 @@ describe("a staff request", () => {
 });
 
 describe("resolveAlertHostFromUmSystem", () => {
-  it("never keeps the host of whoever signed in before", async () => {
+  it("drops the host of whoever signed in before when UM names none", async () => {
     setAlertHost("https://other-client.invalid");
-    vi.stubGlobal("fetch", answer(503, {}));
+    vi.stubGlobal("fetch", answer(200, { host: "" }));
     await resolveAlertHostFromUmSystem("t1");
     expect(alertHost()).toBe("https://default.invalid");
+  });
+
+  it("fails the sign-in, changing nothing, when UM cannot say", async () => {
+    setAlertHost("https://shop.invalid");
+    vi.stubGlobal("fetch", answer(503, {}));
+    await expect(resolveAlertHostFromUmSystem("t1")).rejects.toThrow("ขัดข้องชั่วคราว");
+    expect(alertHost()).toBe("https://shop.invalid");
   });
 
   it("uses the host UM names", async () => {

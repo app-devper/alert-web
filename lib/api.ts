@@ -144,7 +144,20 @@ export async function customerDelete<T>(path: string): Promise<Envelope<T>> {
   });
 }
 
-/** Sends a staff request. A 401 ends the session, unless another one replaced it meanwhile. */
+/** Login's notice that the action staff just took was refused, not done. */
+export const NOT_DONE_NOTICE = "not-done";
+
+/** Leaves for login, unless another session replaced the refused one meanwhile. */
+function endSession(refusedToken: string, wasAction: boolean): void {
+  const current = staffToken();
+  // A poll may have ended the session first; an action must still be reported.
+  if (current !== refusedToken && !(wasAction && current === "")) return;
+  clearStaffToken();
+  clearAlertHost();
+  window.location.assign(wasAction ? `/login?notice=${NOT_DONE_NOTICE}` : "/login");
+}
+
+/** Sends a staff request. A 401 ends the session. */
 async function staffFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = staffToken();
   const response = await fetch(alertApiUrl(path), {
@@ -152,11 +165,7 @@ async function staffFetch(path: string, init: RequestInit = {}): Promise<Respons
     headers: jsonHeaders({ Authorization: `Bearer ${token}` }),
   });
   if (response.ok) return response;
-  if (response.status === UNAUTHORIZED && staffToken() === token) {
-    clearStaffToken();
-    clearAlertHost();
-    window.location.assign("/login");
-  }
+  if (response.status === UNAUTHORIZED) endSession(token, init.method !== undefined);
   throw await failure(response);
 }
 
@@ -257,22 +266,23 @@ export async function umSystemCode(token: string): Promise<string> {
 }
 
 /**
- * Points the app at the signed-in Client's Alert API, or at the default host
- * when UM cannot say. The previous host goes first: it may be another Client's.
+ * Points the app at the signed-in Client's Alert API: the host UM names, or the
+ * default when it names none. Throws, changing nothing, when UM cannot say:
+ * guessing could raise an alert on another deployment.
  */
 export async function resolveAlertHostFromUmSystem(token: string): Promise<void> {
-  clearAlertHost();
-  try {
-    const response = await fetch(`${UM_API_URL}/auth/system`, {
-      headers: jsonHeaders({ Authorization: `Bearer ${token}` }),
-    });
-    const body = await response.json().catch(() => null);
-    if (!response.ok) return;
-    const host = body?.host ?? body?.data?.host;
-    if (typeof host === "string" && host.startsWith("http")) {
-      setAlertHost(host);
-    }
-  } catch (err) {
-    console.warn("could not resolve the Alert host, using the default", err);
+  const response = await fetch(`${UM_API_URL}/auth/system`, {
+    headers: jsonHeaders({ Authorization: `Bearer ${token}` }),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body) {
+    const message = umBusyMessage(response.status) ?? "ตรวจสอบระบบไม่สำเร็จ กรุณาลองใหม่";
+    throw new ApiError("LOGIN_FAILED", message, response.status);
+  }
+  const host = body.host ?? body.data?.host;
+  if (typeof host === "string" && host.startsWith("http")) {
+    setAlertHost(host);
+  } else {
+    clearAlertHost();
   }
 }

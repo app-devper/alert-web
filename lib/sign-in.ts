@@ -20,6 +20,6 @@ export async function continueFromUm(ticket: string): Promise<void> {
   if ((await umSystemCode(token)) !== "ALERT") {
     throw new ApiError("WRONG_SYSTEM", "บัญชีนี้เปิดระบบ Alert จาก UM ไม่ได้ กรุณาเข้าสู่ระบบ", 403);
   }
-  setStaffToken(token);
   await resolveAlertHostFromUmSystem(token);
+  setStaffToken(token);
 }
