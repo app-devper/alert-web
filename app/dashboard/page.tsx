@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ApiError, staffGet, staffPost, staffToken } from "@/lib/api";
 import {
-  ApiError,
-  clearAlertHost,
-  clearStaffToken,
-  staffGet,
-  staffPost,
-  staffToken,
-} from "@/lib/api";
+  deliveryWarning,
+  isWrongPin,
+  triggerFailureMessage,
+  type ChannelStat,
+  type TriggerResult,
+} from "@/lib/emergency";
 
 const EVENT_BUTTONS = [
   { type: "FIRE", emoji: "🔥", label: "ไฟไหม้", color: "bg-red-600" },
@@ -39,16 +39,11 @@ interface Preview {
   cooldownRemaining: number;
 }
 
-interface ChannelStat {
-  sent: number;
-  delivered: number;
-  failed: number;
-}
+const HOLD_MS = 3000;
 
-interface TriggerResult {
-  event: { eventNo: string; recipientCount: number };
-  allFailed?: boolean;
-  channelSummary: { sms: ChannelStat; push: ChannelStat; line: ChannelStat };
+function eventLabel(eventType: string): string {
+  const button = EVENT_BUTTONS.find((item) => item.type === eventType);
+  return button ? `${button.emoji} ${button.label}` : eventType;
 }
 
 export default function DashboardPage() {
@@ -56,28 +51,26 @@ export default function DashboardPage() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [result, setResult] = useState<TriggerResult | null>(null);
+  // Two messages: the summary poll clears its own every 10 seconds, and must
+  // never clear the one saying an alert was not sent.
+  const [summaryError, setSummaryError] = useState("");
   const [error, setError] = useState("");
+  const latestPreview = useRef(0);
 
   const loadSummary = useCallback(() => {
     staffGet<Summary>("/dashboard/summary")
       .then((response) => {
         setSummary(response.data);
-        setError("");
+        setSummaryError("");
       })
       .catch((err) => {
-        if (err instanceof ApiError && err.status === 401) {
-          clearStaffToken();
-          clearAlertHost();
-          router.push("/login");
-          return;
-        }
         // Anything else is told, not swallowed: a staff member without an
         // Alert Permission (403 AU-403-003) would otherwise stare at "สาขา …"
         // forever. The poll keeps running, so the page recovers on its own
         // once an admin grants the Permission.
-        setError(summaryLoadMessage(err));
+        setSummaryError(summaryLoadMessage(err));
       });
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     if (!staffToken()) {
@@ -90,12 +83,16 @@ export default function DashboardPage() {
   }, [loadSummary, router]);
 
   const openPreview = useCallback(async (eventType: string) => {
+    // Only the last button pressed may open the confirmation.
+    const request = ++latestPreview.current;
     setError("");
     setResult(null);
+    setPreview(null);
     try {
       const response = await staffGet<Preview>(`/emergency/preview?eventType=${eventType}`);
-      setPreview(response.data);
+      if (request === latestPreview.current) setPreview(response.data);
     } catch (err) {
+      if (request !== latestPreview.current) return;
       setError(err instanceof ApiError ? err.message : "ไม่สามารถโหลดข้อมูลได้");
     }
   }, []);
@@ -127,7 +124,14 @@ export default function DashboardPage() {
         <StatCard label="รับทาง LINE (LON)" value={summary?.lineEnabled} />
       </section>
 
-      {error && <div className="mb-4 rounded-lg bg-red-50 p-3 text-red-700">{error}</div>}
+      {summaryError && (
+        <div className="mb-4 rounded-lg bg-red-50 p-3 text-red-700">{summaryError}</div>
+      )}
+      {error && (
+        <div role="alert" className="mb-4 rounded-lg bg-red-600 p-4 font-bold text-white">
+          {error}
+        </div>
+      )}
 
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {EVENT_BUTTONS.map((button) => (
@@ -145,9 +149,10 @@ export default function DashboardPage() {
       {preview && (
         <ConfirmModal
           preview={preview}
-          onClose={() => setPreview(null)}
+          onClose={() => setPreview((current) => (current === preview ? null : current))}
           onSent={(triggerResult) => {
-            setPreview(null);
+            setPreview((current) => (current === preview ? null : current));
+            setError("");
             setResult(triggerResult);
             loadSummary();
           }}
@@ -213,33 +218,62 @@ function ConfirmModal({
   const [override, setOverride] = useState(false);
   const [sending, setSending] = useState(false);
   const [holdProgress, setHoldProgress] = useState(0);
+  const [cooldown, setCooldown] = useState(preview.cooldownRemaining);
+  const [pinError, setPinError] = useState("");
   const holdTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const usePin = preview.confirmMethod === "PIN";
-  const inCooldown = preview.cooldownRemaining > 0 && !override;
+  const inCooldown = cooldown > 0 && !override;
+
+  useEffect(() => {
+    if (preview.cooldownRemaining <= 0) return;
+    const endsAt = Date.now() + preview.cooldownRemaining * 1000;
+    const timer = setInterval(() => {
+      const left = Math.max(0, (endsAt - Date.now()) / 1000);
+      setCooldown(left);
+      if (left === 0) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [preview.cooldownRemaining]);
+
+  // A hold must not finish after the dialog is gone.
+  useEffect(
+    () => () => {
+      if (holdTimer.current) clearInterval(holdTimer.current);
+    },
+    []
+  );
 
   const send = useCallback(async () => {
     setSending(true);
+    setPinError("");
     try {
       const response = await staffPost<TriggerResult>("/emergency/trigger", {
         eventType: preview.eventType,
         confirmMethod: preview.confirmMethod,
         pin: usePin ? pin : undefined,
-        overrideCooldown: override,
+        overrideCooldown: override && cooldown > 0,
       });
       onSent(response.data);
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "ส่งไม่สำเร็จ");
+      if (isWrongPin(err)) {
+        setPin("");
+        setPinError(triggerFailureMessage(err));
+        onError(triggerFailureMessage(err)); // on the page too: the dialog may be closed by now
+        return;
+      }
+      onError(triggerFailureMessage(err));
       onClose();
     } finally {
       setSending(false);
     }
-  }, [preview, pin, usePin, override, onSent, onError, onClose]);
+  }, [preview, pin, usePin, override, cooldown, onSent, onError, onClose]);
 
-  const startHold = useCallback(() => {
-    if (sending || inCooldown) return;
+  const startHold = useCallback((event: React.PointerEvent) => {
+    if (event.button !== 0) return; // a right click is not a hold
+    if (sending || inCooldown || holdTimer.current) return;
     const startedAt = Date.now();
     holdTimer.current = setInterval(() => {
-      const progress = Math.min((Date.now() - startedAt) / 3000, 1);
+      const progress = Math.min((Date.now() - startedAt) / HOLD_MS, 1);
       setHoldProgress(progress);
       if (progress >= 1 && holdTimer.current) {
         clearInterval(holdTimer.current);
@@ -260,16 +294,17 @@ function ConfirmModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
       <div className="w-full max-w-md rounded-2xl bg-white p-6">
-        <h2 className="text-lg font-bold">
+        <p className="text-2xl font-bold text-red-700">{eventLabel(preview.eventType)}</p>
+        <h2 className="mt-1 text-lg font-bold">
           ยืนยันส่งข้อความถึงลูกค้า {preview.recipientCount} หมายเลข?
         </h2>
         <div className="mt-3 rounded-lg bg-slate-100 p-3 text-sm">
           <p>{preview.template.textTh}</p>
           <p className="mt-2 text-slate-500">{preview.template.textEn}</p>
         </div>
-        {preview.cooldownRemaining > 0 && (
+        {cooldown > 0 && (
           <div className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-            เหตุการณ์เดิมเพิ่งถูกส่งไป — ส่งซ้ำได้ในอีก {Math.ceil(preview.cooldownRemaining)} วินาที
+            เหตุการณ์เดิมเพิ่งถูกส่งไป — ส่งซ้ำได้ในอีก {Math.ceil(cooldown)} วินาที
             <label className="mt-2 flex items-center gap-2">
               <input
                 type="checkbox"
@@ -279,6 +314,11 @@ function ConfirmModal({
               <span>ยืนยันส่งซ้ำ (MANAGER ขึ้นไป — บันทึกลง audit log)</span>
             </label>
           </div>
+        )}
+        {pinError && (
+          <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+            {pinError}
+          </p>
         )}
         {usePin && (
           <input
@@ -311,8 +351,10 @@ function ConfirmModal({
               onPointerDown={startHold}
               onPointerUp={cancelHold}
               onPointerLeave={cancelHold}
+              onPointerCancel={cancelHold}
+              onContextMenu={(event) => event.preventDefault()}
               disabled={sending || inCooldown}
-              className="relative flex-1 overflow-hidden rounded-xl bg-red-600 p-4 font-bold text-white disabled:opacity-40"
+              className="relative flex-1 touch-none select-none overflow-hidden rounded-xl bg-red-600 p-4 font-bold text-white disabled:opacity-40"
             >
               <span
                 className="absolute inset-y-0 left-0 bg-red-900/60"
@@ -330,14 +372,15 @@ function ConfirmModal({
 }
 
 function ResultPanel({ result }: { result: TriggerResult }) {
+  const warning = deliveryWarning(result);
   return (
     <section className="mt-6 rounded-2xl bg-white p-4 shadow-sm">
       <h2 className="font-bold">
         ผลการส่ง — เหตุการณ์ {result.event.eventNo} (ผู้รับ {result.event.recipientCount} ราย)
       </h2>
-      {result.allFailed && (
-        <div className="mt-3 rounded-lg bg-red-600 p-4 font-bold text-white">
-          ⚠️ ส่งไม่สำเร็จทั้งหมด — ใช้ระบบประกาศเสียงทันที!
+      {warning && (
+        <div role="alert" className="mt-3 rounded-lg bg-red-600 p-4 font-bold text-white">
+          ⚠️ {warning}
         </div>
       )}
       <div className="mt-3 grid grid-cols-3 gap-3 text-center text-sm">

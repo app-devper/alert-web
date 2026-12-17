@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ApiError, clearCustomerToken, customerGet, customerPost } from "@/lib/api";
+import { ApiError, clearCustomerToken, customerGet, customerPost, customerToken, isFinalAnswer } from "@/lib/api";
 import { isLikelyInAppBrowser, subscribeWebPush } from "@/lib/push";
 
 interface MyStatus {
@@ -21,16 +21,25 @@ interface MyStatus {
 
 export default function StatusPage() {
   const [status, setStatus] = useState<MyStatus | null>(null);
-  const [state, setState] = useState<"loading" | "none" | "ready">("loading");
+  const [state, setState] = useState<"loading" | "none" | "ready" | "unreachable">("loading");
   const [message, setMessage] = useState("");
+
+  const [stale, setStale] = useState(false);
 
   const load = useCallback(() => {
     customerGet<MyStatus>("/public/me")
       .then((response) => {
         setStatus(response.data);
         setState("ready");
+        setStale(false);
       })
-      .catch(() => {
+      .catch((err) => {
+        // Only a refusal ends the registration; a lost connection must not.
+        if (!isFinalAnswer(err) && customerToken()) {
+          setStale(true);
+          setState((current) => (current === "ready" ? current : "unreachable"));
+          return;
+        }
         clearCustomerToken();
         setState("none");
       });
@@ -85,6 +94,18 @@ export default function StatusPage() {
   if (state === "loading") {
     return <main className="p-6 text-center text-slate-500">กำลังโหลด…</main>;
   }
+  if (state === "unreachable") {
+    return (
+      <main className="mx-auto max-w-md p-6 text-center">
+        <div className="text-4xl">📶</div>
+        <h1 className="mt-4 text-xl font-bold">ติดต่อระบบไม่ได้</h1>
+        <p className="mt-2 text-slate-600">การลงทะเบียนของท่านยังอยู่ กรุณาลองใหม่อีกครั้ง</p>
+        <button onClick={load} className="mt-6 rounded-xl bg-red-600 px-6 py-3 font-bold text-white">
+          ลองใหม่
+        </button>
+      </main>
+    );
+  }
   if (state === "none") {
     return (
       <main className="mx-auto max-w-md p-6 text-center">
@@ -111,6 +132,14 @@ export default function StatusPage() {
       </header>
       {message && (
         <div className="mb-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-700">{message}</div>
+      )}
+      {stale && (
+        <div role="alert" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+          โหลดสถานะล่าสุดไม่ได้ — ข้อมูลด้านล่างอาจไม่เป็นปัจจุบัน{" "}
+          <button onClick={load} className="font-semibold underline">
+            ลองใหม่
+          </button>
+        </div>
       )}
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <dl className="grid grid-cols-2 gap-3 text-sm">

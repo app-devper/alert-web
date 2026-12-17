@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ApiError, publicGet, publicPost, setCustomerToken } from "@/lib/api";
+import { ApiError, isFinalAnswer, publicGet, publicPost, setCustomerToken } from "@/lib/api";
 import { isLikelyInAppBrowser, subscribeWebPush, type SubscribeResult } from "@/lib/push";
 
 const PRIVACY_NOTICE_VERSION = "1.0";
@@ -31,7 +31,7 @@ interface CreateResult {
   sessionToken?: string;
 }
 
-type Step = "loading" | "invalid" | "form" | "otp" | "done";
+type Step = "loading" | "invalid" | "unreachable" | "form" | "otp" | "done";
 
 export default function CheckinFlow() {
   const searchParams = useSearchParams();
@@ -45,10 +45,13 @@ export default function CheckinFlow() {
   const [otpInfo, setOtpInfo] = useState<OtpInfo | null>(null);
   const [error, setError] = useState("");
 
-  useEffect(() => {
+  const latestResolve = useRef(0);
+
+  const resolveTarget = useCallback(() => {
     if (!hasTarget) {
       return;
     }
+    const request = ++latestResolve.current; // a late answer must not replace the form
     const resolve = token
       ? publicGet<QrInfo>(`/public/qr/${token}`)
       : publicGet<QrInfo>(
@@ -56,14 +59,40 @@ export default function CheckinFlow() {
         );
     resolve
       .then((response) => {
+        if (request !== latestResolve.current) return;
         setQrInfo(response.data);
         setStep("form");
       })
-      .catch(() => setStep("invalid"));
+      .catch((err) => {
+        if (request !== latestResolve.current) return;
+        setStep(isFinalAnswer(err) ? "invalid" : "unreachable");
+      });
   }, [hasTarget, token, clientId, branchId, tableNo]);
+
+  useEffect(resolveTarget, [resolveTarget]);
+
+  const retry = useCallback(() => {
+    setStep("loading");
+    resolveTarget();
+  }, [resolveTarget]);
 
   if (step === "loading") {
     return <main className="p-6 text-center text-slate-500">กำลังโหลด…</main>;
+  }
+  if (step === "unreachable") {
+    return (
+      <main className="mx-auto max-w-md p-6 text-center">
+        <div className="text-4xl">📶</div>
+        <h1 className="mt-4 text-xl font-bold">ติดต่อระบบไม่ได้</h1>
+        <p className="mt-2 text-slate-600">ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง</p>
+        <button
+          onClick={retry}
+          className="mt-6 rounded-xl bg-red-600 px-6 py-3 font-bold text-white"
+        >
+          ลองใหม่
+        </button>
+      </main>
+    );
   }
   if (step === "invalid" || !qrInfo) {
     return (

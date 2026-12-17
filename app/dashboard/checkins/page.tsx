@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ApiError, staffGet, staffPost } from "@/lib/api";
 
@@ -19,28 +19,38 @@ export default function CheckinsPage() {
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState("");
 
+  const [reloads, setReloads] = useState(0);
+  const latestLoad = useRef(0);
+
   const load = useCallback(() => {
+    const request = ++latestLoad.current; // a slow answer to an older search is dropped
     const query = search ? `?search=${encodeURIComponent(search)}` : "";
     staffGet<CheckInItem[]>(`/dashboard/check-ins${query}`)
-      .then((response) => setItems(response.data ?? []))
-      .catch((err) =>
-        setMessage(err instanceof ApiError ? err.message : "โหลดรายชื่อไม่สำเร็จ")
-      );
+      .then((response) => {
+        if (request !== latestLoad.current) return;
+        setItems(response.data ?? []);
+        setMessage("");
+      })
+      .catch((err) => {
+        if (request !== latestLoad.current) return;
+        setMessage(err instanceof ApiError ? err.message : "โหลดรายชื่อไม่สำเร็จ");
+      });
   }, [search]);
 
-  useEffect(load, [load]);
+  // Counting reloads, not calling load, reloads for the search as typed by then.
+  useEffect(load, [load, reloads]);
 
   const checkout = useCallback(
     async (id: string) => {
       if (!window.confirm("เช็กเอาต์ลูกค้ารายนี้?")) return;
       try {
         await staffPost(`/dashboard/check-ins/${id}/checkout`);
-        load();
+        setReloads((count) => count + 1);
       } catch (err) {
         setMessage(err instanceof ApiError ? err.message : "เช็กเอาต์ไม่สำเร็จ");
       }
     },
-    [load]
+    []
   );
 
   return (

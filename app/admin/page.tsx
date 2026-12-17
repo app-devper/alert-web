@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ApiError,
-  alertApiUrl,
+  staffBlob,
   staffClientId,
   staffGet,
   staffPost,
@@ -385,15 +385,35 @@ function QrTab({ onMessage }: { onMessage: (m: string) => void }) {
     [load, onMessage]
   );
 
+  const download = useCallback(
+    async (token: QrToken) => {
+      try {
+        const url = URL.createObjectURL(await staffBlob(`/admin/qr/${token.id}/image`));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `qr-${[token.branchId, token.tableNo].filter(Boolean).join("-")}.png`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (err) {
+        onMessage(err instanceof ApiError ? err.message : "ดาวน์โหลดไม่สำเร็จ");
+      }
+    },
+    [onMessage]
+  );
+
+  const branch = branchId.trim();
   const directLink =
-    typeof window !== "undefined" && staffClientId()
-      ? `${window.location.origin}/checkin?clientId=${staffClientId()}&branchId=${encodeURIComponent(branchId)}${tableNo ? `&tableNo=${encodeURIComponent(tableNo)}` : ""}`
+    typeof window !== "undefined" && branch && staffClientId()
+      ? `${window.location.origin}/checkin?clientId=${staffClientId()}&branchId=${encodeURIComponent(branch)}${tableNo ? `&tableNo=${encodeURIComponent(tableNo)}` : ""}`
       : "";
 
-  const copyDirectLink = useCallback(() => {
-    if (!directLink) return;
-    navigator.clipboard?.writeText(directLink);
-    onMessage("คัดลอกลิงก์ลงทะเบียนแล้ว");
+  const copyDirectLink = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(directLink);
+      onMessage("คัดลอกลิงก์ลงทะเบียนแล้ว");
+    } catch {
+      onMessage("คัดลอกไม่สำเร็จ — เลือกข้อความลิงก์แล้วคัดลอกเอง");
+    }
   }, [directLink, onMessage]);
 
   return (
@@ -457,14 +477,9 @@ function QrTab({ onMessage }: { onMessage: (m: string) => void }) {
             </div>
             {token.active && (
               <div className="flex gap-3 text-sm">
-                <a
-                  href={alertApiUrl(`/admin/qr/${token.id}/image`)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-slate-600 underline"
-                >
+                <button onClick={() => download(token)} className="text-slate-600 underline">
                   ดาวน์โหลดภาพ
-                </a>
+                </button>
                 <button onClick={() => revoke(token.id)} className="text-red-600 underline">
                   ยกเลิก
                 </button>

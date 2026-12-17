@@ -17,6 +17,7 @@ npm install
 npm run dev          # :3000
 npm run build        # static export → out/
 npm run lint
+npm test             # vitest, lib/**/*.test.ts
 ```
 
 Env ตัวเดียว: `NEXT_PUBLIC_API_URL=https://api.devper.app` (host ของ um-api และ default host)
